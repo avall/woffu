@@ -3,16 +3,16 @@ name: Auto Complete Day
 # Fills and confirms today's presence slots in Woffu via API every weekday,
 # in the evening Europe/Madrid time.
 #
-# GitHub cron has no timezone support, so a single 19:00 UTC tick lands at 21:00
-# Madrid in summer (CEST) and 20:00 in winter (CET). Running early in the evening
-# is deliberate: GitHub queues scheduled runs and routinely starts them 5-30 min
-# late, and this leaves 3-4h of slack before midnight. If a run ever drifted past
-# midnight the script would compute the *next* day and fill a day that has not
-# happened yet.
+# GitHub cron has no timezone support and scheduled runs are observed to start
+# 2.5-4.5h late (worst on the hour), so a single tick often drifted past Madrid
+# midnight and was skipped. Three early, off-the-hour ticks make sure at least one
+# lands between 19:00 Madrid (after the flexible 17:30-18:30 workday end) and
+# midnight, with or without delay, in both CEST and CET. Extra ticks are harmless:
+# the script skips days already confirmed or with worked time.
 #
-# The guard is that backstop: it is a lower bound (>= 20:00 Madrid), so ordinary
-# queue delays still pass, but a run that slipped into the small hours does not.
-# An equality check would silently drop whole days whenever GitHub ran on time.
+# The guard is the backstop: it is a lower bound (>= 19:00 Madrid), so it skips
+# ticks that ran before the workday ended and runs that slipped past midnight,
+# where the script would compute the *next* day and fill one not yet worked.
 #
 # Uses the same secrets as `sign.yml`:
 #   WOFFU_URL          Main Woffu URL (e.g. https://app.woffu.com)
@@ -24,7 +24,9 @@ name: Auto Complete Day
 
 on:
   schedule:
-    - cron: '0 19 * * 1-5'  # 21:00 Madrid (CEST) / 20:00 Madrid (CET)
+    - cron: '7 16 * * 1-5'   # 18:07 CEST / 17:07 CET
+    - cron: '23 17 * * 1-5'  # 19:23 CEST / 18:23 CET
+    - cron: '41 18 * * 1-5'  # 20:41 CEST / 19:41 CET
   workflow_dispatch:
     inputs:
       dry-run:
@@ -35,7 +37,7 @@ on:
 
 concurrency:
   group: auto-complete-day
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -56,8 +58,8 @@ jobs:
         id: guard
         run: |
           MADRID_HOUR=$(TZ=Europe/Madrid date '+%H')
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "$MADRID_HOUR" -lt 20 ]; then
-            echo "Madrid hour=$MADRID_HOUR (before 20). Skipping this cron tick."
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "$MADRID_HOUR" -lt 19 ]; then
+            echo "Madrid hour=$MADRID_HOUR (before 19). Skipping this cron tick."
             echo "skip=true" >> "$GITHUB_OUTPUT"
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
