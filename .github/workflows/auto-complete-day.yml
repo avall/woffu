@@ -1,18 +1,16 @@
 name: Auto Complete Day
 
-# Fills and confirms today's presence slots in Woffu via API every weekday,
-# in the evening Europe/Madrid time.
+# Fills and confirms the presence slots of each weekday in Woffu via API.
 #
-# GitHub cron has no timezone support and scheduled runs are observed to start
-# 2.5-4.5h late (worst on the hour), so a single tick often drifted past Madrid
-# midnight and was skipped. Three early, off-the-hour ticks make sure at least one
-# lands between 19:00 Madrid (after the flexible 17:30-18:30 workday end) and
-# midnight, with or without delay, in both CEST and CET. Extra ticks are harmless:
-# the script skips days already confirmed or with worked time.
+# GitHub cron has no timezone support and scheduled runs start hours late (6-10h
+# observed), so most ticks land after Madrid midnight. The script therefore does
+# not fill "today": a run before 19:00 Madrid fills the previous day, a run from
+# 19:00 on fills the same day. Any delay under 24h still reaches the right day.
 #
-# The guard is the backstop: it is a lower bound (>= 19:00 Madrid), so it skips
-# ticks that ran before the workday ended and runs that slipped past midnight,
-# where the script would compute the *next* day and fill one not yet worked.
+# Three ticks per weekday plus one early on Saturday (Friday has no next-day
+# ticks to cover it) are redundancy only. Extra ticks are harmless: the
+# script skips weekends, holidays and days already confirmed or with worked time.
+# A manual run follows the same rule, so before 19:00 Madrid it fills yesterday.
 #
 # Uses the same secrets as `sign.yml`:
 #   WOFFU_URL          Main Woffu URL (e.g. https://app.woffu.com)
@@ -27,6 +25,7 @@ on:
     - cron: '7 16 * * 1-5'   # 18:07 CEST / 17:07 CET
     - cron: '23 17 * * 1-5'  # 19:23 CEST / 18:23 CET
     - cron: '41 18 * * 1-5'  # 20:41 CEST / 19:41 CET
+    - cron: '13 2 * * 6'     # Saturday night safety net: fills Friday if its ticks were lost
   workflow_dispatch:
     inputs:
       dry-run:
@@ -54,33 +53,19 @@ jobs:
           echo "now_utc=$(date -u '+%Y-%m-%d %H:%M:%S UTC')"
           echo "now_madrid=$(TZ=Europe/Madrid date '+%Y-%m-%d %H:%M:%S %Z')"
 
-      - name: Madrid-time guard
-        id: guard
-        run: |
-          MADRID_HOUR=$(TZ=Europe/Madrid date '+%H')
-          if [ "${{ github.event_name }}" = "schedule" ] && [ "$MADRID_HOUR" -lt 19 ]; then
-            echo "Madrid hour=$MADRID_HOUR (before 19). Skipping this cron tick."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Checkout
-        if: steps.guard.outputs.skip != 'true'
         uses: actions/checkout@v7
 
       - name: Setup Node
-        if: steps.guard.outputs.skip != 'true'
         uses: actions/setup-node@v7
         with:
           node-version: '24'
 
       - name: Random delay
-        if: steps.guard.outputs.skip != 'true' && github.event_name == 'schedule'
+        if: github.event_name == 'schedule'
         run: sleep $(( RANDOM % 300 + 1 ))
 
       - name: Complete day
-        if: steps.guard.outputs.skip != 'true'
         env:
           WOFFU_URL: ${{ secrets.WOFFU_URL }}
           WOFFU_COMPANY_URL: ${{ secrets.WOFFU_COMPANY_URL }}
@@ -94,7 +79,7 @@ jobs:
           fi
 
       - name: Notify failure
-        if: failure() && steps.guard.outputs.skip != 'true'
+        if: failure()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

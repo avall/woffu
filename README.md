@@ -66,8 +66,8 @@ and print the slots that would be sent without performing the `PUT`.
 
 ## Files
 
-- `.github/workflows/auto-complete-day.yml` — cron + manual trigger, Madrid-time
-  guard, env wiring.
+- `.github/workflows/auto-complete-day.yml` — cron + manual trigger, env wiring.
+  Runs before 19:00 Madrid fill the previous day, so late cron starts still work.
 - `.github/scripts/woffu-complete-day.mjs` — Node.js script (no dependencies)
   with the auth flow, working-day detection, slot generation and `PUT` call.
 

@@ -2,7 +2,8 @@
 /**
  * Woffu - Auto Complete Day
  *
- * Fills today's presence slots via the Woffu API for non-holiday weekdays.
+ * Fills the target day's presence slots via the Woffu API for non-holiday weekdays.
+ * The target day is today from 19:00 Madrid on, otherwise the previous day.
  * Uses the standard Woffu email/password login flow (same as the browser UI).
  *
  * Schedule generated:
@@ -77,15 +78,19 @@ function minToHHMM(m) {
   return `${pad2(Math.floor(m / 60))}:${pad2(m % 60)}`;
 }
 
-/** Returns today in Europe/Madrid as { date: 'YYYY-MM-DD', dow: 1..7 } (1=Mon..7=Sun). */
-function getTodayMadrid() {
+// A run before this Madrid hour still belongs to the previous day: the workday is
+// not over yet, and GitHub starts scheduled runs hours late, often past midnight.
+const DAY_ROLLOVER_HOUR = 19;
+
+/** Returns the day to fill in Europe/Madrid as { date: 'YYYY-MM-DD', dow: 1..7 } (1=Mon..7=Sun). */
+function getTargetDayMadrid(now = new Date()) {
   const parts = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Europe/Madrid",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     weekday: "short",
-  }).formatToParts(new Date());
+  }).formatToParts(new Date(now.getTime() - DAY_ROLLOVER_HOUR * 3_600_000));
 
   const get = (type) => parts.find((p) => p.type === type).value;
   const dowMap = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 };
@@ -430,8 +435,8 @@ async function confirmDay(token, summaryId) {
 async function main() {
 requireEnv();
 
-const { date, dow } = getTodayMadrid();
-console.log(`Date (Madrid): ${date}  dow=${dow}  dry_run=${DRY_RUN}`);
+const { date, dow } = getTargetDayMadrid();
+console.log(`Target date (Madrid): ${date}  dow=${dow}  dry_run=${DRY_RUN}`);
 
 if (dow < 1 || dow > 5) {
   console.log("Weekend — skipping.");
@@ -502,4 +507,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   await main();
 }
 
-export { diarySummaryId, closedReason, existingWorkReason, isWorkingDay };
+export { diarySummaryId, closedReason, existingWorkReason, isWorkingDay, getTargetDayMadrid };

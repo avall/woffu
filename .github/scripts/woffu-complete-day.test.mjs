@@ -14,6 +14,7 @@ import {
   closedReason,
   existingWorkReason,
   isWorkingDay,
+  getTargetDayMadrid,
 } from "./woffu-complete-day.mjs";
 
 const hours = (v) => ({ resource: "_HoursFormatted", values: [v] });
@@ -188,3 +189,19 @@ test("isWorkingDay rejects holidays and absences", () => {
     "absence event"
   );
 });
+
+// GitHub starts scheduled runs hours late, so the target day is derived from the
+// run instant: before 19:00 Madrid a run still belongs to the previous day.
+for (const [label, instant, date, dow] of [
+  ["evening run fills the same day", "2026-11-20T22:36:46Z", "2026-11-20", 5],
+  ["run delayed past midnight fills the previous day", "2026-11-27T01:54:31Z", "2026-11-26", 4],
+  ["Friday tick delayed into Saturday still fills Friday", "2026-11-28T03:00:00Z", "2026-11-27", 5],
+  ["19:00 CET is the first instant of the new target day", "2026-11-27T18:00:00Z", "2026-11-27", 5],
+  ["18:59 CET still targets the previous day", "2026-11-27T17:59:00Z", "2026-11-26", 4],
+  ["19:00 CEST is the first instant of the new target day", "2026-07-01T17:00:00Z", "2026-07-01", 3],
+  ["early Monday tick targets Sunday", "2026-11-23T16:07:00Z", "2026-11-22", 7],
+]) {
+  test(`getTargetDayMadrid: ${label}`, () => {
+    assert.deepEqual(getTargetDayMadrid(new Date(instant)), { date, dow });
+  });
+}
